@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>.</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: #000; color: #fff;
+    font-family: system-ui, sans-serif;
+    overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+  }
+  #overlay {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #000; z-index: 9999; text-align: center;
+  }
+  #msg {
+    font-size: 22px; opacity: .85;
+    animation: pulse 1.4s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:.85} 50%{opacity:.25} }
+</style>
+</head>
+<body>
+
+<div id="overlay"><div id="msg">🔒</div></div>
+
+<audio id="moanAudio" loop preload="auto">
+  <!-- Adapte l'extension si ton fichier est en .wav ou .ogg -->
+  <source src="moans-and-groans(fromnoisetosound.com) 2.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+(function() {
+  const msg = document.getElementById('msg');
+  const audio = document.getElementById('moanAudio');
+
+  let audioCtx = null;
+  let master = null;
+  let sourceNode = null;
+  let started = false;
+
+  function boot() {
+    if (started) return;
+    started = true;
+
+    // Web Audio pour booster le volume au-delà du max natif
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    master = audioCtx.createGain();
+    master.gain.value = 1.6; // gain élevé côté page
+    master.connect(audioCtx.destination);
+
+    // Connecte l'élément <audio> au graphe Web Audio
+    sourceNode = audioCtx.createMediaElementSource(audio);
+    sourceNode.connect(master);
+
+    audioCtx.resume();
+    audio.loop = true;
+    audio.volume = 1.0;
+
+    const playPromise = audio.play();
+    if (playPromise && playPromise.catch) {
+      playPromise.catch(() => {
+        // Autoplay bloqué : on attend un geste
+        const unlock = () => {
+          audioCtx.resume();
+          audio.play().catch(()=>{});
+          document.removeEventListener('touchstart', unlock);
+          document.removeEventListener('click', unlock);
+          document.removeEventListener('pointerdown', unlock);
+        };
+        document.addEventListener('touchstart', unlock, { once: true });
+        document.addEventListener('click', unlock, { once: true });
+        document.addEventListener('pointerdown', unlock, { once: true });
+      });
+    }
+
+    // Overlay + plein écran
+    msg.textContent = '🔒';
+    const el = document.documentElement;
+    const fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs) { try { fs.call(el); } catch(e){} }
+
+    // Empêche scroll / zoom / menu
+    document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+    document.addEventListener('gesturestart', e => e.preventDefault());
+    document.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // Tentative au chargement
+  window.addEventListener('load', () => {
+    boot();
+  });
+
+  // Si autoplay bloqué, un premier geste débloque
+  const firstGesture = () => {
+    if (!started) boot();
+    else if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+      audio.play().catch(()=>{});
+    }
+    document.removeEventListener('touchstart', firstGesture);
+    document.removeEventListener('click', firstGesture);
+    document.removeEventListener('pointerdown', firstGesture);
+  };
+  document.addEventListener('touchstart', firstGesture, { once: true });
+  document.addEventListener('click', firstGesture, { once: true });
+  document.addEventListener('pointerdown', firstGesture, { once: true });
+
+  // Reprise après veille / retour
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && started) {
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      if (audio.paused) audio.play().catch(()=>{});
+    }
+  });
+})();
+</script>
+</body>
+</html>
